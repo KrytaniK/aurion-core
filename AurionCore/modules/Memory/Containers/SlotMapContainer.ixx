@@ -24,7 +24,7 @@ export namespace Aurion
     };
 
   public:
-    SlotMap();
+    SlotMap(size_t capacity = 0);
     ~SlotMap() = default;
 
     [[nodiscard]] size_t Size() const;
@@ -65,8 +65,8 @@ export namespace Aurion
   };
 
   template<typename T>
-  SlotMap<T>::SlotMap()
-    : m_free_head(UINT32_MAX)
+  SlotMap<T>::SlotMap(size_t capacity)
+    : m_slots(capacity), m_data(capacity), m_erase(capacity), m_free_head(UINT32_MAX)
   {  }
 
   template<typename T>

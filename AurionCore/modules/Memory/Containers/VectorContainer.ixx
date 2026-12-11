@@ -23,13 +23,17 @@ export namespace Aurion
     static_assert(std::is_default_constructible_v<T>, "Value Type must be default constructible!");
 
   public:
-    explicit Vector(size_t capacity = k_vector_min_capacity, IMemoryAllocator* allocator = nullptr);
+    explicit Vector(size_t capacity = 0, IMemoryAllocator* allocator = nullptr);
 
     ~Vector();
 
+    // TODO: Allow copy constructor
     // Copying would leave two vectors owning the same buffer
-    Vector(const Vector&) = delete;
-    Vector& operator=(const Vector&) = delete;
+    Vector(const Vector& other);
+    Vector& operator=(const Vector& other);
+
+    void Reserve(size_t amount);
+    void Resize(size_t new_capacity);
 
     [[nodiscard]] size_t Size() const;
     [[nodiscard]] size_t Capacity() const;
@@ -71,18 +75,15 @@ export namespace Aurion
     const T& operator[](size_t index) const;
 
   private:
-    // Allocates a buffer of twice the capacity. 'owner' receives the allocator
-    //  the buffer came from, or nullptr if it came from the heap
-    T* Resize(IMemoryAllocator*& owner);
-
-    // Releases the current buffer with whatever owned it, then takes
-    //  ownership of the new allocation, which may come from the Vector's
-    //  own internal allocator, or heap memory with calloc().
-    void Adopt(T* alloc, IMemoryAllocator* owner);
+    // Reallocates internal memory buffer and moves elements into the new buffer, shifted
+    //  from the specified index by the specified amount.
+    void Reallocate(size_t new_capacity, size_t shift_index = 0, size_t shift_amt = 0);
 
     // Moves 'count' elements from src into raw memory at dst, leaving src as
     //  raw memory. Ranges may overlap.
     void Relocate(T* dst, T* src, size_t count);
+
+    void Copy(T* dst, T* src, size_t count);
 
   private:
     IMemoryAllocator* m_allocator;
@@ -93,18 +94,9 @@ export namespace Aurion
 
   template <typename T>
   Vector<T>::Vector(size_t capacity, IMemoryAllocator* allocator)
-    : m_allocator(allocator), m_data(nullptr), m_size(0), m_capacity(std::max(capacity, k_vector_min_capacity))
+    : m_allocator(allocator), m_data(nullptr), m_size(0), m_capacity(0)
   {
-    if (m_allocator != nullptr)
-      m_data = static_cast<T*>(m_allocator->Allocate(sizeof(T) * m_capacity, alignof(T)));
-
-    // If the allocator didn't contain a large-enough block, or wasn't available,
-    //  fallback to heap allocation
-    if (m_data == nullptr)
-    {
-      m_data = static_cast<T*>(calloc(m_capacity, sizeof(T)));
-      m_allocator = nullptr;
-    }
+    this->Reserve(capacity);
   }
 
   template <typename T>
@@ -120,6 +112,72 @@ export namespace Aurion
       m_allocator->Free(m_data);
     else
       free(m_data);
+  }
+
+  template <typename T>
+  Vector<T>::Vector(const Vector& other)
+    : m_allocator(other.m_allocator), m_data(nullptr), m_size(0), m_capacity(0)
+  {
+    // Reserve enough space for the data
+    this->Reserve(other.m_capacity);
+    m_capacity = other.m_capacity;
+
+    // Then, copy over all of the data
+    this->Copy(m_data, other.m_data, other.m_size);
+    m_size = other.m_size;
+  }
+
+  template <typename T>
+  Vector<T>& Vector<T>::operator=(const Vector& other)
+  {
+    if (this == &other) return *this;
+
+    m_allocator = other.m_allocator;
+
+    // If this vector doesn't have enough space,
+    //  allocate enough space
+    if (m_capacity < other.m_capacity)
+    {
+      this->Reserve(other.m_capacity);
+      m_capacity = other.m_capacity;
+    }
+
+
+    // Then, copy over all of the data
+    this->Copy(m_data, other.m_data, other.m_size);
+    m_size = other.m_size;
+
+    return *this;
+  }
+
+  template <typename T>
+  void Vector<T>::Reserve(size_t amount)
+  {
+    if (amount <= m_capacity) return;
+
+    this->Reallocate(amount);
+  }
+
+  template <typename T>
+  void Vector<T>::Resize(size_t new_capacity)
+  {
+    // If the new capacity would cause truncation, do so
+    if (new_capacity < m_size)
+    {
+      while (m_size > new_capacity)
+        this->PopBack();
+
+      return;
+    }
+
+    // Otherwise, more memory is required
+    this->Reallocate(new_capacity);
+
+    // Default-construct each new element to close the gap
+    for (size_t i = m_size; i < new_capacity; i++)
+      new (m_data + i) T();
+
+    m_size = new_capacity;
   }
 
   template <typename T>
@@ -143,7 +201,7 @@ export namespace Aurion
   template <typename T>
   bool Vector<T>::IsFull() const
   {
-    return m_size == m_capacity;
+    return (m_data == nullptr) || (m_size == m_capacity);
   }
 
   template <typename T>
@@ -185,34 +243,14 @@ export namespace Aurion
   template <typename T>
   T& Vector<T>::Push(T& value)
   {
-    if (IsFull()) // Resize if full
-    {
-      IMemoryAllocator* owner = nullptr;
-      T* alloc = Resize(owner);
-
-      // Copy the object into the new memory first, since 'value'
-      //  may refer to an element of this vector
-      new (alloc) T(value);
-
-      // Then move all data to new memory to the adjusted position
-      Relocate(alloc + 1, m_data, m_size);
-
-      // Free the initial data and update to the new allocation
-      Adopt(alloc, owner);
-    }
+    // Reallocate if full, shift elements otherwise
+    if (IsFull())
+      this->Reallocate(m_capacity > 0 ? m_capacity * 2 : k_vector_min_capacity, 0, 1);
     else
-    {
-      // Copy the object before shifting, since 'value' may refer
-      //  to an element of this vector
-      T temp(value);
+      this->Relocate(m_data + 1, m_data, m_size);
 
-      // Shift all elements to the right
-      Relocate(m_data + 1, m_data, m_size);
-
-      // Then, move the copy into owned memory
-      new (m_data) T(static_cast<T&&>(temp));
-    }
-
+    // Move the copied object into the new memory
+    new (m_data) T(value);
     m_size++;
 
     // and return a reference to it
@@ -222,34 +260,14 @@ export namespace Aurion
   template <typename T>
   T& Vector<T>::Push(T&& value)
   {
-    if (IsFull()) // Resize if full
-    {
-      IMemoryAllocator* owner = nullptr;
-      T* alloc = Resize(owner);
-
-      // Move the object into the new memory first, since 'value'
-      //  may refer to an element of this vector
-      new (alloc) T(static_cast<T&&>(value));
-
-      // Then move all data to new memory to the adjusted position
-      Relocate(alloc + 1, m_data, m_size);
-
-      // Free the initial data and update to the new allocation
-      Adopt(alloc, owner);
-    }
+    // Reallocate if full, shift elements otherwise
+    if (IsFull())
+      this->Reallocate(m_capacity > 0 ? m_capacity * 2 : k_vector_min_capacity, 0, 1);
     else
-    {
-      // Move the object out before shifting, since 'value' may refer
-      //  to an element of this vector
-      T temp(static_cast<T&&>(value));
+      this->Relocate(m_data + 1, m_data, m_size);
 
-      // Shift all elements to the right
-      Relocate(m_data + 1, m_data, m_size);
-
-      // Then, move the object into owned memory
-      new (m_data) T(static_cast<T&&>(temp));
-    }
-
+    // Move the object into the new memory
+    new (m_data) T(static_cast<T&&>(value));
     m_size++;
 
     // and return a reference to it
@@ -260,23 +278,10 @@ export namespace Aurion
   T& Vector<T>::PushBack(const T& value)
   {
     if (IsFull()) // Resize if full
-    {
-      IMemoryAllocator* owner = nullptr;
-      T* alloc = Resize(owner);
+      this->Reallocate(m_capacity > 0 ? m_capacity * 2 : k_vector_min_capacity);
 
-      // Copy the object into the new memory first, since 'value'
-      //  may refer to an element of this vector
-      new (alloc + m_size) T(value);
-
-      // Then move all data to new memory
-      Relocate(alloc, m_data, m_size);
-
-      // Free the initial data and update to the new allocation
-      Adopt(alloc, owner);
-    }
-    else // Copy the object into owned memory
-      new (m_data + m_size) T(value);
-
+    // Copy value at the end
+    new (m_data + m_size) T(value);
     return m_data[m_size++];
   }
 
@@ -284,23 +289,10 @@ export namespace Aurion
   T& Vector<T>::PushBack(T&& value)
   {
     if (IsFull()) // Resize if full
-    {
-      IMemoryAllocator* owner = nullptr;
-      T* alloc = Resize(owner);
+      this->Reallocate(m_capacity > 0 ? m_capacity * 2 : k_vector_min_capacity);
 
-      // Move the object into the new memory first, since 'value'
-      //  may refer to an element of this vector
-      new (alloc + m_size) T(static_cast<T&&>(value));
-
-      // Then move all data to new memory
-      Relocate(alloc, m_data, m_size);
-
-      // Free the initial data and update to the new allocation
-      Adopt(alloc, owner);
-    }
-    else // Move the object into owned memory
-      new (m_data + m_size) T(static_cast<T&&>(value));
-
+    // Move the object into owned memory
+    new (m_data + m_size) T(static_cast<T&&>(value));
     return m_data[m_size++];
   }
 
@@ -310,37 +302,14 @@ export namespace Aurion
   {
     assert(index <= m_size && "Index Out of Bounds!");
 
-    if (IsFull()) // Resize if full
-    {
-      IMemoryAllocator* owner = nullptr;
-      T* alloc = Resize(owner);
-
-      // Construct the new object in the new memory first, since 'args'
-      //  may refer to an element of this vector
-      new (alloc + index) T(static_cast<Args&&>(args)...);
-
-      // Move all elements up to the desired insertion index
-      Relocate(alloc, m_data, index);
-
-      // Shift elements to the right to make room
-      Relocate(alloc + index + 1, m_data + index, m_size - index);
-
-      // Free the initial data and update to the new allocation
-      Adopt(alloc, owner);
-    }
+    // Resize if full, and/or shift from specified index
+    if (IsFull())
+      this->Reallocate(m_capacity > 0 ? m_capacity * 2 : k_vector_min_capacity, index, 1);
     else
-    {
-      // Construct the new object before shifting, since 'args' may refer
-      //  to an element of this vector
-      T temp(static_cast<Args&&>(args)...);
+      this->Relocate(m_data + index + 1, m_data + index, m_size - index);
 
-      // Shift elements to the right to make room
-      Relocate(m_data + index + 1, m_data + index, m_size - index);
-
-      // Then, move the object into the insertion index
-      new (m_data + index) T(static_cast<T&&>(temp));
-    }
-
+    // Then, move the object into the insertion index
+    new (m_data + index) T(static_cast<Args&&>(args)...);
     m_size++;
 
     return m_data[index];
@@ -351,23 +320,10 @@ export namespace Aurion
   T& Vector<T>::EmplaceBack(Args&&... args)
   {
     if (IsFull()) // Resize if full
-    {
-      IMemoryAllocator* owner = nullptr;
-      T* alloc = Resize(owner);
+      this->Reallocate(m_capacity > 0 ? m_capacity * 2 : k_vector_min_capacity);
 
-      // Construct the new object in the new memory first, since 'args'
-      //  may refer to an element of this vector
-      new (alloc + m_size) T(static_cast<Args&&>(args)...);
-
-      // Move all elements into the new allocation
-      Relocate(alloc, m_data, m_size);
-
-      // Free the initial data and update to the new allocation
-      Adopt(alloc, owner);
-    }
-    else // Construct the new object in-place at the end
-      new (m_data + m_size) T(static_cast<Args&&>(args)...);
-
+    // Move the object into owned memory
+    new (m_data + m_size) T(static_cast<Args&&>(args)...);
     return m_data[m_size++];
   }
 
@@ -381,7 +337,7 @@ export namespace Aurion
 
     // Shift each successive element left by one. The vacated
     //  last slot is left as raw memory
-    Relocate(m_data, m_data + 1, m_size - 1);
+    this->Relocate(m_data, m_data + 1, m_size - 1);
     --m_size;
   }
 
@@ -441,41 +397,49 @@ export namespace Aurion
   }
 
   template <typename T>
-  T* Vector<T>::Resize(IMemoryAllocator*& owner)
+  void Vector<T>::Reallocate(size_t new_capacity, size_t shift_index, size_t shift_amt)
   {
-    // TODO: Integrate logarithmic scaling. For now, default to 2x capacity in all cases
-    const size_t new_capacity = m_capacity * 2;
-    T* alloc = nullptr;
+    if (new_capacity <= m_capacity) return;
 
-    // Request a larger block from the allocator, if present
-    alloc = m_allocator
-              ? static_cast<T*>(m_allocator->Allocate(sizeof(T) * new_capacity, alignof(T)))
-              : nullptr;
+    MemoryAllocation alloc = nullptr;
+    if (m_allocator != nullptr)
+      alloc = static_cast<T*>(m_allocator->Allocate(sizeof(T) * new_capacity, alignof(T)));
 
     // If the allocator didn't contain a large-enough block, or wasn't available,
-    //  fallback to heap allocation. The allocator can no longer be used once
-    //  this buffer is adopted
-    owner = alloc ? m_allocator : nullptr;
-    if (!alloc)
+    //  fallback to heap allocation
+    if (alloc == nullptr)
+    {
       alloc = static_cast<T*>(calloc(new_capacity, sizeof(T)));
+      m_allocator = nullptr;
+    }
 
     m_capacity = new_capacity;
 
-    return alloc;
-  }
+    // If there's no data to copy, update the data pointer and return
+    if (m_size == 0)
+    {
+      m_data = static_cast<T*>(alloc);
+      return;
+    }
 
-  template <typename T>
-  void Vector<T>::Adopt(T* alloc, IMemoryAllocator* owner)
-  {
-    // Free the current data buffer
-    if (m_allocator) m_allocator->Free(m_data);
-    else free(m_data);
+    // Otherwise, calculate how much to move before and after the shift index
+    size_t left_count = shift_amt == 0 ? 0 : shift_index;
+    size_t right_count = m_size - left_count;
 
-    // Then update it to be the provided allocation.
-    // The allocator gets reassigned to either itself,
-    //  or nullptr when there is no more room.
-    m_data = alloc;
-    m_allocator = owner;
+    // Move everything from the start, up to the shift index (exclusive)
+    if (left_count > 0)
+      this->Relocate(static_cast<T*>(alloc), m_data, left_count);
+
+    // Then, move the remaining data, shifted by the specified amount
+    this->Relocate(static_cast<T*>(alloc) + left_count + shift_amt, m_data + left_count, right_count);
+
+    // Free the now stale data
+    if (m_allocator)
+      m_allocator->Free(m_data);
+    else
+      free(m_data);
+
+    m_data = static_cast<T*>(alloc);
   }
 
   template <typename T>
@@ -500,5 +464,17 @@ export namespace Aurion
         src[i - 1].~T();
       }
     }
+  }
+
+  template <typename T>
+  void Vector<T>::Copy(T* dst, T* src, size_t count)
+  {
+    // Trivial types can be moved bytewise, no constructors needed
+    if constexpr (std::is_trivially_copyable_v<T>)
+      memmove(dst, src, count * sizeof(T));
+    // Otherwise, use each element's copy constructor
+    else
+      for (size_t i = 0; i < count; i++)
+        new (dst + i) T(static_cast<T&>(src[i]));
   }
 }

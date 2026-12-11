@@ -19,6 +19,13 @@ namespace Aurion::Platform
   #error "Unsupported Platform"
 #endif
 
+#if defined(__x86_64__)
+  #define AURION_ARCH_X86_64
+  inline constexpr bool x86_64 = true;
+#else
+  inline constexpr bool x86_64 = false;
+#endif
+
 #ifndef AURION_PLATFORM_WINDOWS
   inline constexpr bool Windows = false;
 #endif

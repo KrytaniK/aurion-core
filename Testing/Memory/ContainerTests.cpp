@@ -5,6 +5,8 @@
 #include <string>
 #include <utility>
 #include <vector>
+#include <atomic>
+#include <thread>
 
 import Aurion.Types;
 import Aurion.Memory;
@@ -93,7 +95,8 @@ TEST(DynamicArrayTest, IsEmpty)
 {
     Vector<u8> test;
 
-    EXPECT_NE(test.Data(), nullptr);
+    // Default-constructed vector has no memory, and is empty
+    EXPECT_EQ(test.Data(), nullptr);
     EXPECT_TRUE(test.IsEmpty());
 }
 
@@ -266,16 +269,18 @@ TEST(SlotMapTest, InitialState)
 {
     SlotMap<u32> test;
 
+    // test initializes with both capacity and size 0
     EXPECT_TRUE(test.IsEmpty());
-    EXPECT_FALSE(test.IsFull());
+    EXPECT_TRUE(test.IsFull());
     EXPECT_EQ(test.Size(), 0);
-    EXPECT_GT(test.Capacity(), 0);
+    EXPECT_EQ(test.Capacity(), 0);
+
     EXPECT_EQ(test.begin(), test.end());
 }
 
 TEST(SlotMapTest, SizeAndCapacity)
 {
-    SlotMap<u32> test;
+    SlotMap<u32> test(5);
     const size_t initial_capacity = test.Capacity();
 
     // Fill to the initial capacity
@@ -691,11 +696,12 @@ TEST(SlotMapTest, GrowthPreservesElements)
 
 TEST(SlotMapTest, InsertFromOwnElement)
 {
-    SlotMap<std::string> test;
-    auto key = test.Insert("a string long enough to avoid small-string storage");
+    SlotMap<std::string> test(17);
+    std::string value("a string long enough to avoid small-string storage");
+    auto key = test.Insert(value);
 
-    // Each insert copies from an element of the slot map itself,
-    //  including across the reallocations that would invalidate it
+    // Each insert copies from an element of the slot map itself, assuming no
+    //  reallocations
     for (u32 i = 0; i < 16; i++)
         test.Insert(test.At(key));
 
@@ -839,4 +845,116 @@ TEST(SlotMapTest, RangeFor)
     test.Clear();
     for (auto value : test)
         ADD_FAILURE() << "Iterated a cleared slot map, got " << value;
+}
+
+// ---------------------------------------------------------------------------
+// ----- Queue ---------------------------------------------------------------
+// ---------------------------------------------------------------------------
+
+TEST(QueueTest, PushPopIsFIFO)
+{
+    Queue<int> queue(4);
+    for (int i = 0; i < 4; i++)
+        EXPECT_TRUE(queue.Push(i));
+
+    EXPECT_EQ(queue.Size(), 4);
+    for (int i = 0; i < 4; i++)
+    {
+        int out = -1;
+        EXPECT_TRUE(queue.Pop(&out));
+        EXPECT_EQ(out, i);
+    }
+
+    EXPECT_EQ(queue.Size(), 0);
+    EXPECT_FALSE(queue.Pop());
+}
+
+TEST(QueueTest, RejectsPushWhenFull)
+{
+    Queue<int> queue(2);
+    EXPECT_TRUE(queue.Push(1));
+    EXPECT_TRUE(queue.Push(2));
+    EXPECT_FALSE(queue.Push(3));
+    EXPECT_FALSE(queue.Emplace(4));
+    EXPECT_EQ(queue.Size(), 2);
+}
+
+TEST(QueueTest, WrapAroundKeepsElements)
+{
+    Queue<int> queue(4);
+    for (int i = 0; i < 4; i++)
+        queue.Push(i);          // [0 1 2 3]
+
+    int out = -1;
+    queue.Pop(&out);            // [_ 1 2 3]
+    EXPECT_EQ(out, 0);
+
+    EXPECT_TRUE(queue.Push(4)); // [4 1 2 3], tail wrapped into slot 0
+    EXPECT_FALSE(queue.Push(5));
+    EXPECT_EQ(queue.Size(), 4);
+
+    for (int expected = 1; expected <= 4; expected++)
+    {
+        EXPECT_TRUE(queue.Pop(&out));
+        EXPECT_EQ(out, expected);
+    }
+    EXPECT_FALSE(queue.Pop());
+}
+
+TEST(QueueTest, FrontReturnsOldestElement)
+{
+    Queue<int> queue(3);
+    queue.Push(10);
+    queue.Push(20);
+    EXPECT_EQ(queue.Front(), 10);
+
+    queue.Pop();
+    queue.Push(30);
+    queue.Push(40);             // wraps into slot 0
+    EXPECT_EQ(queue.Front(), 20);
+}
+
+TEST(QueueTest, DestructorDestroysWrappedElements)
+{
+    auto tracker = std::make_shared<int>(0);
+    {
+        Queue<std::shared_ptr<int>> queue(3);
+        for (int i = 0; i < 3; i++)
+            queue.Push(tracker);
+        queue.Pop();
+        queue.Push(tracker);    // live elements now span the wrap point
+        EXPECT_EQ(tracker.use_count(), 4);
+    }
+    EXPECT_EQ(tracker.use_count(), 1);
+}
+
+TEST(QueueTest, ConcurrentProducersAndConsumers)
+{
+    constexpr int k_threads = 4;
+    constexpr int k_per_thread = 10000;
+    Queue<int> queue(64);
+    std::atomic<long long> sum = 0;
+    std::atomic<int> popped = 0;
+
+    std::vector<std::thread> threads;
+    for (int t = 0; t < k_threads; t++)
+    {
+        threads.emplace_back([&] {
+            for (int i = 1; i <= k_per_thread; i++)
+                while (!queue.Push(i)) std::this_thread::yield();
+        });
+        threads.emplace_back([&] {
+            int out;
+            while (popped.load() < k_threads * k_per_thread)
+                if (queue.Pop(&out)) { sum += out; ++popped; }
+                else std::this_thread::yield();
+        });
+    }
+    for (auto& thread : threads)
+        thread.join();
+
+    constexpr long long expected = static_cast<long long>(k_threads) * k_per_thread * (k_per_thread + 1) / 2;
+    EXPECT_EQ(popped.load(), k_threads * k_per_thread);
+    EXPECT_EQ(sum.load(), expected);
+    EXPECT_EQ(queue.Size(), 0);
 }

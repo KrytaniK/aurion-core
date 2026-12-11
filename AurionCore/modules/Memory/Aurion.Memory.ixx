@@ -12,3 +12,5 @@ export import :PoolAllocator;
 export import :Array;
 export import :Vector;
 export import :SlotMap;
+export import :ObjectPool;
+export import :Queue;
