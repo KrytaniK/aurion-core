@@ -48,6 +48,13 @@ export namespace Aurion
 
   class AURION_API JobSystem
   {
+  private:
+    inline static JobSystem* s_instance = nullptr;
+    alignas(Fiber) inline static char k_fiber_tombstone_value = 1;
+
+  public:
+    inline static Fiber* const k_fiber_tombstone = reinterpret_cast<Fiber*>(&k_fiber_tombstone_value);
+
   public:
     // Per-Thread Global State
     inline static thread_local ThreadContext thread_context;
@@ -73,8 +80,6 @@ export namespace Aurion
     static bool Submit(Job&& job, Fiber::Counter* counter = nullptr);
 
   private:
-    inline static JobSystem* s_instance = nullptr;
-
     explicit JobSystem(const JobSystemConfig& cfg);
     ~JobSystem();
 

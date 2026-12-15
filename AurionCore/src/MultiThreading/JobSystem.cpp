@@ -68,18 +68,30 @@ namespace Aurion
       bool work_available = JobSystem::local_queue && JobSystem::local_queue->Pop(&job);
       work_available = work_available || JobSystem::global_queue->Pop(&job);
 
-      // Then, attempt to work steal
+      // Then, attempt to work steal.
+      //  It's possible that after one scan of the global queues, a job
+      //  still exists somewhere, so keep scanning for a short period.
       const size_t thread_count = JobSystem::thread_context.thread_count;
-      size_t i = (thread_index + 1) % thread_count;
-      while (!work_available && !JobSystem::thread_context.shutdown_flag->load(std::memory_order::acquire))
+      size_t try_count = 0;
+      while (!work_available && try_count < thread_count &&
+        !JobSystem::thread_context.shutdown_flag->load(std::memory_order::acquire))
       {
-        work_available = JobSystem::thread_context.worker_queues[i]->Pop(&job);
-        i = (i + 1) % thread_count;
+        // First, double-check this thread's global queue: work could be pushed to it
+        //  while we're scanning
+        work_available = JobSystem::global_queue->Pop(&job);
+
+        // Then check all other queues
+        size_t i = (thread_index + 1) % thread_count;
+        while (!work_available && i != thread_index)
+        {
+          work_available = JobSystem::thread_context.worker_queues[i]->Pop(&job);
+          i = (i + 1) % thread_count;
+        }
+
+        try_count++;
       }
 
-      // If no work was found, it's still possible that a job exists in a queue.
-      //  Signal that there might still be work available, release this fiber,
-      //  and continue
+      // If no work was found, release this fiber and continue
       if (!work_available)
       {
         JobSystem::thread_context.ready_fibers->Push(JobSystem::current_fiber);

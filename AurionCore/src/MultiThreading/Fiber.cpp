@@ -70,21 +70,21 @@ namespace Aurion
         //  This claims the dependency for wake-up
         if (prev == 1)
         {
-          // Claim the counter. If no fiber has registered as the waiter yet, the
-          //  sentinel tells it not to park, and there's nothing left to do here.
-          //  Don't touch the counter after this: it may live on the waiter's stack.
-          Fiber* waiter = counter->dependency.exchange(nullptr, std::memory_order::acq_rel);
-          if (waiter != nullptr)
+          // Attempt to claim the counter, expecting the waiting fiber to
+          //  have not registered itself.
+          Fiber* claimed = nullptr;
+          if (!counter->dependency.compare_exchange_strong(claimed, JobSystem::k_fiber_tombstone,
+              std::memory_order::acq_rel, std::memory_order::acquire))
           {
             // If the waiter is still switching away, its thread resumes it once
             //  the switch completes. Otherwise it is fully parked: queue it to resume.
             FiberState expected = FiberState::Parking;
-            if (!waiter->state.compare_exchange_strong(expected, FiberState::Notified,
+            if (!claimed->state.compare_exchange_strong(expected, FiberState::Notified,
               std::memory_order::acq_rel, std::memory_order::acquire))
             {
               assert(expected == FiberState::Parked && "[Fiber] Woke a fiber that wasn't waiting");
-              waiter->state.store(FiberState::Ready, std::memory_order::relaxed);
-              JobSystem::thread_context.waiting_fibers->Push(waiter);
+              claimed->state.store(FiberState::Ready, std::memory_order::relaxed);
+              JobSystem::thread_context.waiting_fibers->Push(claimed);
               JobSystem::thread_context.fiber_available->release();
             }
           }
