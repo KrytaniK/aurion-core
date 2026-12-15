@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 #include <cstdint>
+#include <cstdio>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -7,6 +8,10 @@
 #include <vector>
 #include <atomic>
 #include <thread>
+#include <algorithm>
+#include <chrono>
+#include <functional>
+#include <random>
 
 import Aurion.Types;
 import Aurion.Memory;
@@ -415,6 +420,52 @@ TEST(SlotMapTest, Contains)
     // Erased key
     EXPECT_TRUE(test.Erase(key));
     EXPECT_FALSE(test.Contains(key));
+}
+
+TEST(SlotMapTest, Find)
+{
+    SlotMap<std::string> test;
+
+    // Nothing to find in an empty slot map
+    EXPECT_FALSE(test.Contains(test.Find("a")));
+
+    auto key_a = test.Insert("a");
+    auto key_b = test.Insert("b");
+    auto key_c = test.Insert("c");
+
+    // Found keys match the ones handed out on insertion
+    auto found_b = test.Find("b");
+    EXPECT_EQ(found_b.index, key_b.index);
+    EXPECT_EQ(found_b.generation, key_b.generation);
+    EXPECT_EQ(test.At(found_b), "b");
+
+    // Missing values yield an invalid key
+    EXPECT_FALSE(test.Contains(test.Find("z")));
+
+    // Erasing from the middle moves the last element; Find still maps it back to its slot
+    EXPECT_TRUE(test.Erase(key_a));
+    EXPECT_FALSE(test.Contains(test.Find("a")));
+    auto found_c = test.Find("c");
+    EXPECT_EQ(found_c.index, key_c.index);
+    EXPECT_EQ(found_c.generation, key_c.generation);
+
+    // Reused slots report their new generation
+    auto key_d = test.Insert("d");
+    auto found_d = test.Find("d");
+    EXPECT_EQ(found_d.index, key_d.index);
+    EXPECT_EQ(found_d.generation, key_d.generation);
+
+    // Found keys can be used to erase
+    EXPECT_TRUE(test.Erase(test.Find("b")));
+    EXPECT_FALSE(test.Contains(key_b));
+
+    // Works through a const reference
+    const SlotMap<std::string>& const_test = test;
+    EXPECT_EQ(const_test.At(const_test.Find("c")), "c");
+
+    // Cleared maps find nothing
+    test.Clear();
+    EXPECT_FALSE(test.Contains(test.Find("c")));
 }
 
 TEST(SlotMapTest, EraseLast)

@@ -1,7 +1,5 @@
 #include <gtest/gtest.h>
 
-#include <Aurion/Log.h>
-
 #include <atomic>
 #include <chrono>
 #include <stdexcept>

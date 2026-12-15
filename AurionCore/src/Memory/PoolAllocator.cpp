@@ -1,6 +1,5 @@
 module;
 
-#include <Aurion/Log.h>
 #include <cstdlib>
 #include <cstdint>
 #include <cassert>
@@ -30,11 +29,6 @@ namespace Aurion
     //  of freed allocations.
     size_t min_chunk_size = std::min(MINIMUM_CHUNK_SIZE, sizeof(void*));
     m_chunk_size = std::max(static_cast<size_t>(chunk_size), min_chunk_size);
-
-    if (m_chunk_size > chunk_size)
-      AURION_WARN(
-      "[Pool Allocator] Provided chunk size (%d) is less than the minimum (%zu). %zu bytes of padding will be applied to each chunk.",
-      chunk_size, min_chunk_size, min_chunk_size - chunk_size);
 
     // Ensure the capacity is always a multiple of the chunk size, and has room to be aligned.
     m_capacity = chunk_count * m_chunk_size + alignment;
@@ -89,10 +83,7 @@ namespace Aurion
     // NOTE: Size and alignment are ignored.
 
     if (m_next_free == nullptr)
-    {
-      AURION_ERROR("[Pool Allocator] Failed to allocate memory: Out of memory.");
       return nullptr;
-    }
 
     // Pull the address of the next free block of memory
     MemoryAllocation allocation = m_next_free;
@@ -111,10 +102,7 @@ namespace Aurion
     // Bounds check to ensure this allocation came from this allocator
     ptrdiff_t diff = static_cast<MemoryBlock>(alloc) - m_memory;
     if (diff < 0 || (diff + m_chunk_size) > m_capacity)
-    {
-      AURION_ERROR("[Pool Allocator] Failed to free allocation: Out of bounds.");
       return;
-    }
 
     // For safety, null the entire allocation
     std::memset(alloc, 0, m_chunk_size);

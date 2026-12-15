@@ -34,6 +34,10 @@ export namespace Aurion
 
     [[nodiscard]] bool Contains(Key key) const;
 
+    // Linear search for the first live element equal to value. Returns its key,
+    //  or a default (always invalid) key when no element matches
+    [[nodiscard]] Key Find(const T& value) const;
+
     Key Insert(const T& value);
     Key Insert(T&& value);
 
@@ -41,6 +45,9 @@ export namespace Aurion
     Key Emplace(Args&&... args);
 
     bool Erase(Key key);
+
+    // Erases the first live element equal to value, if any
+    bool Erase(const T& value);
 
     void Clear();
 
@@ -97,6 +104,23 @@ export namespace Aurion
   bool SlotMap<T>::Contains(Key key) const
   {
     return key.index < m_slots.Size() && m_slots[key.index].generation == key.generation;
+  }
+
+  template<typename T>
+  typename SlotMap<T>::Key SlotMap<T>::Find(const T& value) const
+  {
+    for (size_t i = 0; i < m_data.Size(); i++)
+    {
+      if (m_data[i] == value)
+      {
+        // Map the dense index back to its owning slot
+        u32 slot_idx = m_erase[i];
+        return { .index = slot_idx, .generation = m_slots[slot_idx].generation };
+      }
+    }
+
+    // Generations start at 1, so a default key never refers to a live element
+    return {};
   }
 
   template<typename T>
@@ -191,6 +215,13 @@ export namespace Aurion
     m_free_head = key.index;
 
     return true;
+  }
+
+  template<typename T>
+  bool SlotMap<T>::Erase(const T& value)
+  {
+    // A miss yields a default key, which the key overload rejects
+    return this->Erase(this->Find(value));
   }
 
   template<typename T>

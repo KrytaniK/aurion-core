@@ -63,6 +63,10 @@ export namespace Aurion
 
     void PopBack();
 
+    // Removes the element at index, shifting later elements left to preserve order.
+    //  Returns false if index is out of bounds
+    bool Erase(size_t index);
+
     void Clear();
 
     // Lowercase by necessity: range-based for looks these names up
@@ -348,6 +352,22 @@ export namespace Aurion
 
     // Call destructor on last element
     m_data[--m_size].~T();
+  }
+
+  template <typename T>
+  bool Vector<T>::Erase(size_t index)
+  {
+    if (index >= m_size) return false;
+
+    // Destroy the target element
+    m_data[index].~T();
+
+    // Shift each following element left by one. The vacated
+    //  last slot is left as raw memory
+    this->Relocate(m_data + index, m_data + index + 1, m_size - index - 1);
+    --m_size;
+
+    return true;
   }
 
   template <typename T>

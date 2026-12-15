@@ -1,6 +1,5 @@
 module;
 
-#include <Aurion/Log.h>
 #include <GLFW/glfw3.h>
 #include <iostream>
 #include <cassert>
@@ -12,6 +11,8 @@ module Aurion.GLFW;
 import Aurion.Application;
 import Aurion.Types;
 import Aurion.Window;
+import Aurion.Log;
+
 
 namespace Aurion
 {
@@ -19,13 +20,11 @@ namespace Aurion
 		: m_max_window_count(max_window_count), m_windows(nullptr)
 	{
 		glfwSetErrorCallback([](int err, const char* desc) {
-			AURION_ERROR("[GLFW] Error (%d)  %s", err, desc);
+			Aurion::Log<LogLevel::Error>("[GLFW] Error ({}) {}", err, desc);
 		});
 
 		if (glfwInit() != GLFW_TRUE)
-		{
-			AURION_ERROR("Failed to initialize GLFW!");
-		}
+			Aurion::Log<LogLevel::Error>("Failed to initialize GLFW!");
 
 		glfwWindowHint(GLFW_CLIENT_API, client_api);
 
@@ -44,10 +43,7 @@ namespace Aurion
 	WindowHandle GLFWDriver::OpenWindow(const WindowProperties& properties)
 	{
 		if (!m_windows)
-		{
-			AURION_ERROR("Failed to open window: Invalid container array");
 			return WindowHandle{};
-		}
 
 		for (size_t i = 0; i < m_max_window_count; i++)
 		{
@@ -71,7 +67,7 @@ namespace Aurion
 			}
 		}
 
-		AURION_ERROR("Failed to open window: Max window count of %d reached!", m_max_window_count);
+		// AURION_ERROR("Failed to open window: Max window count of %d reached!", m_max_window_count);
 		return WindowHandle();
 	}
 

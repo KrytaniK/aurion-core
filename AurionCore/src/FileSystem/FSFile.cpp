@@ -1,8 +1,10 @@
 module;
 
-#include <Aurion/Log.h>
+
 
 module Aurion.FileSystem;
+
+import Aurion.Log;
 
 namespace Aurion
 {
@@ -61,7 +63,7 @@ namespace Aurion
     {
         if (this->IsOpen())
         {
-            AURION_WARN("Attempted to open '%s', but it is already open!", m_path);
+            Aurion::Log<LogLevel::Warning>("Attempted to open '%s', but it is already open!", m_path);
             return;
         }
 

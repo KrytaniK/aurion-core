@@ -30,7 +30,7 @@ export namespace Aurion
 	struct AURION_API LogMessageEvent : LogEvent
 	{
 		LogMessageEvent() : LogEvent(AC_LOG_EVENT_MESSAGE) {};
-		LogLevel verbosity = AC_LOG_LEVEL_TRACE;
+		// LogLevel verbosity = AC_LOG_LEVEL_TRACE;
 		const char* message = nullptr;
 	};
 

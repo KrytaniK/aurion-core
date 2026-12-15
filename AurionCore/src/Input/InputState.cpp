@@ -1,6 +1,5 @@
 module;
 
-#include <Aurion/Log.h>
 #include <memory>
 #include <cassert>
 #include <cstring>
@@ -48,10 +47,7 @@ namespace Aurion
 	void InputState::Read(const InputStateBlock& block, void* out_data, const u8& size) const
 	{
 		if (!this->IsValidBlock(block))
-		{
-			AURION_ERROR("[InputState] Failed to read from memory: Provided State Block Is Invalid!");
 			return;
-		}
 
 		// Copy data from input state to out-buffer.
 		memcpy(out_data, m_start_ptr + block.offset, size);

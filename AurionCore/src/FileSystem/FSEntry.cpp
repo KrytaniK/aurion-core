@@ -1,6 +1,5 @@
 module;
 
-#include "../../macros/Aurion/Log.h"
 #include <cstring>
 #include <cstdlib>
 
@@ -15,10 +14,7 @@ namespace Aurion
         if (!path || path == nullptr) return;
 
         if (strlen(path) == 0)
-        {
-            AURION_ERROR("Failed to create FSEntry: Invalid path");
             return;
-        }
 
         const u64 str_len = strlen(path) + 1;
         m_path = static_cast<char*>(calloc(str_len, sizeof(char)));

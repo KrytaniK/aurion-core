@@ -1,6 +1,5 @@
 module;
 
-#include <Aurion/Log.h>
 #include <GLFW/glfw3.h>
 
 module Aurion.GLFW;
@@ -31,10 +30,7 @@ namespace Aurion
 
 		// Validate window
 		if (!m_native_handle)
-		{
-			AURION_ERROR("Failed to generate native GLFW window handle!");
 			return;
-		}
 
 		// Retrieve window position
 		int x, y;
@@ -248,8 +244,8 @@ namespace Aurion
 					NULL // Don't share resources
 				);
 
-				if (!m_native_handle)
-					AURION_ERROR("Failed to create windowed GLFW window");
+				// if (!m_native_handle)
+				// 	AURION_ERROR("Failed to create windowed GLFW window");
 
 				return;
 			}
@@ -276,8 +272,8 @@ namespace Aurion
 					NULL // Don't share resources
 				);
 
-				if (!m_native_handle)
-					AURION_ERROR("Failed to create fullscreen exclusive GLFW window");
+				// if (!m_native_handle)
+				// 	AURION_ERROR("Failed to create fullscreen exclusive GLFW window");
 
 				return;
 			}
@@ -310,8 +306,8 @@ namespace Aurion
 					NULL
 				);
 
-				if (!m_native_handle)
-					AURION_ERROR("Failed to create fullscreen borderless GLFW window");
+				// if (!m_native_handle)
+				// 	AURION_ERROR("Failed to create fullscreen borderless GLFW window");
 
 				return;
 			}

@@ -1,7 +1,6 @@
 module;
 
 #include <Aurion/Platform.h>
-#include <Aurion/Log.h>
 
 #include <cassert>
 #include <stdexcept>

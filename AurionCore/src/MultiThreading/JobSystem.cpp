@@ -1,7 +1,5 @@
 module;
 
-#include "Aurion/Log.h"
-
 #include <cassert>
 #include <memory>
 #include <thread>
@@ -173,10 +171,6 @@ namespace Aurion
       m_stack_space(nullptr)
   {
     assert(cfg.max_global_jobs > 0 && "[Job System] Maximum global job count must be greater than 0");
-
-    if (cfg.thread_count > std::thread::hardware_concurrency())
-      AURION_WARN(
-      "[Job System] Allocating %u threads with %u CPU cores. This may introduce context-switching overhead and cache thrashing.");
 
     // Determine how much stack space is required
     size_t stack_mem_reqs = 0;
