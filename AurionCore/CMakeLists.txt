@@ -31,6 +31,8 @@ if (NOT AURION_CORE_SHARED AND NOT AURION_CORE_STATIC)
     message(FATAL_ERROR "Enable at least one of AURION_CORE_SHARED / AURION_CORE_STATIC.")
 endif()
 
+enable_language(ASM)
+
 # ----------------------------------------------------------------------------
 #  DEPENDENCIES
 #   Aurion Core is nearly self-contained. Third-party requirements are
@@ -106,6 +108,11 @@ if (AURION_CORE_SHARED)
             ${AURION_CORE_MODULE_SOURCES}
     )
 
+    if (UNIX AND CMAKE_SYSTEM_PROCESSOR MATCHES "(x86)|(X86)|(amd64)|(AMD64)")
+        set_source_files_properties("src/MultiThreading/Fiber_x86_64.s" PROPERTIES LANGUAGE ASM)
+        target_sources(aurion-core-shared PRIVATE "src/MultiThreading/Fiber_x86_64.s")
+    endif()
+
     # Build Config Alias
     add_library(Aurion::Core::Shared ALIAS aurion-core-shared)
 endif ()
@@ -127,13 +134,18 @@ if (AURION_CORE_STATIC)
 
     target_sources(aurion-core-static
             PUBLIC
-            FILE_SET core_modules
-            TYPE CXX_MODULES
-            BASE_DIRS "modules"
-            FILES ${AURION_CORE_MODULE_INTERFACES}
+                FILE_SET core_modules
+                TYPE CXX_MODULES
+                BASE_DIRS "modules"
+                FILES ${AURION_CORE_MODULE_INTERFACES}
             PRIVATE
-            ${AURION_CORE_MODULE_SOURCES}
+                ${AURION_CORE_MODULE_SOURCES}
     )
+
+    if (UNIX AND CMAKE_SYSTEM_PROCESSOR MATCHES "(x86)|(X86)|(amd64)|(AMD64)")
+        set_source_files_properties("src/MultiThreading/Fiber_x86_64.s" PROPERTIES LANGUAGE ASM)
+        target_sources(aurion-core-static PRIVATE "src/MultiThreading/Fiber_x86_64.s")
+    endif()
 
     # Build Config Alias
     add_library(Aurion::Core::Static ALIAS aurion-core-static)
