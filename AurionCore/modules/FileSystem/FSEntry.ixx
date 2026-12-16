@@ -2,50 +2,39 @@ module;
 
 #include <Aurion/Export.h>
 
-export module Aurion.FileSystem:Entry;
+#include <string>
 
-import :Descriptor;
+#ifdef AURION_PLATFORM_WINDOWS
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#endif
+
+export module Aurion.FileSystem:Entry;
 
 import Aurion.Types;
 
-export namespace Aurion
+export namespace Aurion::FileSystem
 {
-    class AURION_API FSEntry
-    {
-    public:
-        explicit FSEntry(const char* path);
-        virtual ~FSEntry();
+#ifdef AURION_PLATFORM_WINDOWS
+  typedef void* Handle;
+  // INVALID_HANDLE_VALUE is a pointer cast, so it cannot be constexpr
+  inline const Handle k_invalid_handle = INVALID_HANDLE_VALUE;
+#else
+  typedef int Handle;
+  constexpr int k_invalid_handle = -1;
+#endif
 
-        FSEntry(FSEntry&& other) noexcept;
-        FSEntry& operator=(FSEntry&& other) noexcept;
+  // Basic information about an entry in the OS filesystem
+  struct AURION_API Metadata {
+    u64 size = 0;
+    u64 modified_at = 0;
+    u64 accessed_at = 0;
+  };
 
-        FSEntry(const FSEntry&) = delete;
-        FSEntry& operator=(const FSEntry&) = delete;
-
-        const char* GetPath();
-
-        virtual const FSMetadata& GetMetadata(bool follow_links) = 0;
-
-        virtual void Open(const FSFileOpenParams& params) = 0;
-        virtual void Close() = 0;
-
-        virtual bool Exists() = 0;
-
-    protected:
-        char* m_path;
-    };
-
-    class AURION_API FSEntryImpl
-    {
-    public:
-        virtual ~FSEntryImpl() = default;
-
-        virtual const FSDescriptor& GetDescriptor() = 0;
-        virtual const FSMetadata& GetMetadata(const char* path, bool follow_links) = 0;
-
-        virtual void Open(const char* path, const FSFileOpenParams& params) = 0;
-        virtual void Close() = 0;
-
-        virtual bool Exists(const char* path) = 0;
-    };
+  // Filesystem entries are simply an OS handle with a pathname
+  struct AURION_API Entry
+  {
+    Handle handle = k_invalid_handle;
+    std::string full_path = {};
+  };
 }

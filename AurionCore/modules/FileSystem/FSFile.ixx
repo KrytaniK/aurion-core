@@ -2,70 +2,111 @@ module;
 
 #include <Aurion/Export.h>
 
+#include <string>
+
+#ifdef AURION_PLATFORM_WINDOWS
+#include <windows.h>
+#endif
+
 export module Aurion.FileSystem:File;
 
 import Aurion.Types;
-import :Descriptor;
+import Aurion.Memory;
+
 import :Entry;
 
-export namespace Aurion
+export namespace Aurion::FileSystem
 {
-    class AURION_API FSFileImpl : public FSEntryImpl
-    {
-    public:
-        ~FSFileImpl() override = default;
+  // Defines how a specific entry in the filesystem should be accessed
+  struct AURION_API Access
+  {
+#ifdef AURION_PLATFORM_WINDOWS
+    DWORD dwAccess;
+    DWORD dwShareMode;
+    LPSECURITY_ATTRIBUTES lpSecurityAttr;
+    DWORD dwCreateDisposition;
+    DWORD dwFlagsAndAttr;
+    HANDLE hTemplateFile;
+#elifdef AURION_PLATFORM_LINUX
+    int flags = 0;
+    int access = 0;
+#endif
+  };
 
-        const FSDescriptor& GetDescriptor() override = 0;
-        const FSMetadata& GetMetadata(const char* path, bool follow_links) override = 0;
+  // Files wrap entries, and include some simple metadata
+  class AURION_API File
+  {
+  public:
+    explicit File(const Entry& entry);
+    File();
+    ~File();
 
-        void Open(const char* path, const FSFileOpenParams& params) override = 0;
-        void Close() override = 0;
+    // A File owns its OS handle and closes it on destruction, so copies duplicate the handle.
+    //  Note: duplicated handles share the same file position.
+    File(const File& other);
+    File& operator=(const File& other);
 
-        bool Exists(const char* path) override = 0;
+    // Does this entry exist in the OS filesystem
+    bool Exists();
 
-        virtual void Read(void* buffer, u64 size) = 0;
-        virtual void Write(const void* buffer, u64 size) = 0;
+    // Check if this file has been opened already
+    //  Note: this does NOT validate across instances.
+    //  It's possible that the file is open elsewhere.
+    bool IsOpen();
 
-        virtual bool Unlink(const char* path) = 0;
+    // Get basic information about this entry
+    const Metadata& Info();
 
-        virtual void Seek(i64 offset, int whence) = 0;
+    std::string_view Path();
 
-        virtual u64 Tell() = 0;
-    };
+    std::string_view Filename();
 
-    class AURION_API FSFile : public FSEntry
-    {
-    public:
-        FSFile();
-        explicit FSFile(const char* path);
-        ~FSFile() override;
+    // Open an entry with specific access parameters
+    bool Open(const Access& params);
 
-        FSFile(FSFile&& other) noexcept;
-        FSFile& operator=(FSFile&& other) noexcept;
+    // Close this entry, if it was open
+    void Close();
 
-        FSFile(const FSFile&) = delete;
-        FSFile& operator=(const FSFile&) = delete;
+    // Remove this file from the operating system
+    bool Remove();
 
-        const FSMetadata& GetMetadata(bool follow_links) override;
+    bool Read(u8* buffer, size_t size);
+    bool Write(const u8* buffer, size_t size);
 
-        void Open(const FSFileOpenParams& params) override;
-        void Close() override;
+    u64 Seek(i64 offset, int whence);
+    u64 Tell();
 
-        bool Exists() override;
+  protected:
+    Entry m_entry;
+    Metadata m_metadata;
+  };
+  static_assert(sizeof(File) <= 64);
 
-        bool IsOpen();
+  // Directories are files, differing only in their function, not their shape
+  class AURION_API Directory : public File
+  {
+  public:
+    explicit Directory(const Entry& entry);
+    Directory() = default;
+    ~Directory() = default;
 
-        void Read(void* buffer, u64 size);
-        void Write(const void* buffer, u64 size);
+    // Open this directory with specific access parameters. Creation flags
+    //  (O_CREAT / CREATE_NEW, OPEN_ALWAYS, CREATE_ALWAYS) create the directory first.
+    //  On Linux, 'access' is used as the new directory's mode.
+    bool Open(const Access& params);
 
-        bool Unlink();
-        bool Delete();
+    // List all of the entries that exist within this directory
+    Vector<Entry> List();
+    size_t EntryCount();
 
-        void Seek(i64 offset, int whence);
+    // Remove this directory from the operating system
+    bool Remove();
 
-        u64 Tell();
+    // Remove an entry from within this directory
+    bool Remove(std::string_view filename);
 
-    private:
-        FSFileImpl* m_impl;
-    };
+    // Remove all child entries from the operating system
+    bool Clear();
+  };
+  static_assert(sizeof(Directory) <= 64);
 }
