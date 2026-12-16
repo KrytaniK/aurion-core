@@ -7,7 +7,6 @@ export module Aurion.GLFW:Driver;
 
 import Aurion.Types;
 import Aurion.Window;
-import Aurion.Events;
 
 import :Window;
 

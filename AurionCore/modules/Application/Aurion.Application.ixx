@@ -4,7 +4,6 @@ module;
 
 export module Aurion.Application;
 
-import Aurion.Events;
 
 export namespace Aurion
 {
@@ -36,8 +35,6 @@ export namespace Aurion
 		virtual void Initialize(int argc = 0, char* argv[] = nullptr) override = 0;
 		virtual void Run() override = 0;
 		virtual void Shutdown() override = 0;
-
-		virtual void OnEvent(EventBase* event) = 0;
 
 	protected:
 		bool m_shouldClose = true;
