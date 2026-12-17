@@ -27,8 +27,6 @@ export namespace Aurion
 
     ~Vector();
 
-    // TODO: Allow copy constructor
-    // Copying would leave two vectors owning the same buffer
     Vector(const Vector& other);
     Vector& operator=(const Vector& other);
 
